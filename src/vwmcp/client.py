@@ -10,9 +10,11 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -48,6 +50,7 @@ class Bridge:
         self.leases = ProjectLeases(self.root, uuid4().hex)
         self.jobs = self.root / "jobs"
         self.results = self.root / "results"
+        self.receipts = self.root / "receipts"
         self.log_path = self.root / "vwmcp.log"
         if trigger is None:
             from vwmcp.trigger import default_trigger
@@ -76,6 +79,7 @@ class Bridge:
             return self._run_locked(code, timeout)
 
     def _run_locked(self, code: str, timeout: float) -> dict:
+        started = time.monotonic()
         self.jobs.mkdir(parents=True, exist_ok=True)
         self.results.mkdir(parents=True, exist_ok=True)
         job_id = self._new_job_id()
@@ -92,33 +96,39 @@ class Bridge:
         tmp.write_text(json.dumps(job), encoding="utf-8")
         os.replace(tmp, job_path)
 
+        trigger_started = time.monotonic()
         try:
             self.trigger()
         except TriggerError as e:
-            self._withdraw(job_path)
+            if self._withdraw(job_path):
+                self._record(job_id, "not_run", started)
             self.log(f"trigger failed for job {job_id}: {e}")
-            raise
+            raise TriggerError(f"{e} (job {job_id})") from e
 
+        trigger_seconds = time.monotonic() - trigger_started
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if result_path.exists():
-                return self._consume(result_path)
+                return self._consume(result_path, job_id, started, trigger_seconds)
             time.sleep(self.poll_interval)
 
         if self._withdraw(job_path):
+            self._record(job_id, "not_run", started, trigger_seconds)
             msg = (
                 f"Vectorworks did not pick up the job within {timeout:g}s. "
                 "Check that a document is open, no dialog is showing, and the "
                 "'MCP Run Job' menu command is in your workspace."
             )
         else:
+            if result_path.exists():
+                return self._consume(result_path, job_id, started, trigger_seconds)
             # Claimed but unfinished: still running inside Vectorworks.
             msg = (
                 f"Job is still running in Vectorworks after {timeout:g}s; "
                 f"its result will land in {result_path}."
             )
         self.log(f"timeout job {job_id}: {msg}")
-        raise BridgeTimeout(msg)
+        raise BridgeTimeout(f"{msg} Job ID: {job_id}. Check vw_job_status before retrying.")
 
     def _withdraw(self, job_path: Path) -> bool:
         """Remove a job Vectorworks has not claimed. True if it was unclaimed."""
@@ -128,7 +138,53 @@ class Bridge:
         except FileNotFoundError:
             return False
 
-    def _consume(self, result_path: Path) -> dict:
+    def _consume(self, result_path: Path, job_id: str, started: float, trigger_seconds: float) -> dict:
         res = json.loads(result_path.read_text(encoding="utf-8"))
+        self._record(job_id, "finished", started, trigger_seconds, res)
         result_path.unlink()
         return res
+
+    def _record(self, job_id: str, state: str, started: float,
+                trigger_seconds: float | None = None, result: dict | None = None) -> None:
+        receipt = {"id": job_id, "state": state, "total_seconds": round(time.monotonic() - started, 4)}
+        if trigger_seconds is not None:
+            receipt["trigger_seconds"] = round(trigger_seconds, 4)
+        if result is not None:
+            receipt.update(ok=result.get("ok"), vectorworks_seconds=result.get("duration"))
+        # Diagnostics must not turn a completed edit into a reported failure.
+        with suppress(OSError):
+            self.receipts.mkdir(parents=True, exist_ok=True)
+            path = self.receipts / f"{job_id}.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(receipt), encoding="utf-8")
+            os.replace(tmp, path)
+            for old in sorted(self.receipts.glob("*.json"))[:-128]:
+                old.unlink(missing_ok=True)
+
+    def job_status(self, job_id: str | None = None) -> dict:
+        """Inspect status without reading script source or sending a CAD job."""
+        if job_id is None:
+            latest = max(self.receipts.glob("*.json"), default=None)
+            if latest is None:
+                return {"id": None, "state": "unknown"}
+            job_id = latest.stem
+        if not re.fullmatch(r"[0-9]{20}-[0-9]+-[0-9]{6,}", job_id):
+            raise BridgeError("invalid_job_id: use the ID from the MCP error or vw_doctor")
+        # A consumed result is replaced by a receipt before it is deleted.
+        for folder in (self.results, self.receipts):
+            try:
+                data = json.loads((folder / f"{job_id}.json").read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue
+            if folder == self.receipts:
+                return data
+            return {"id": job_id, "state": "finished", "ok": data.get("ok"),
+                    "vectorworks_seconds": data.get("duration")}
+        for folder, suffix, state in (
+            (self.jobs, ".running", "claimed"),
+            (self.jobs, ".json", "queued"),
+            (self.root / "recovered", ".running", "outcome_unknown"),
+        ):
+            if (folder / f"{job_id}{suffix}").exists():
+                return {"id": job_id, "state": state}
+        return {"id": job_id, "state": "unknown"}

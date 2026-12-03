@@ -70,8 +70,34 @@ def test_trigger_failure_surfaces_as_error_and_removes_job(root, fake_vs):
 
 def test_result_file_is_consumed(root, fake_vs):
     b = make_bridge(root, FakeExecutor(root, fake_vs))
-    b.run("1")
+    result = b.run("1")
     assert list((root / "results").glob("*.json")) == []
+    status = make_bridge(root, lambda: pytest.fail("Status must not trigger")).job_status(result["id"])
+    assert status["state"] == "finished" and status["ok"]
+    assert status["total_seconds"] >= status["vectorworks_seconds"] >= 0
+    assert status["trigger_seconds"] >= 0
+    assert "value" not in status and "stdout" not in status
+    assert b.job_status() == status
+
+
+def test_job_status_distinguishes_unclaimed_and_late_result(root):
+    b = make_bridge(root, lambda: None, timeout=0.01)
+    with pytest.raises(BridgeTimeout, match="Job ID:") as error:
+        b.run("1")
+    job_id = str(error.value).split("Job ID: ")[1].split(".")[0]
+    assert b.job_status(job_id)["state"] == "not_run"
+
+    def claim():
+        job = next(b.jobs.glob("*.json"))
+        job.rename(job.with_suffix(".running"))
+
+    b.trigger = claim
+    with pytest.raises(BridgeTimeout, match="Job ID:") as error:
+        b.run("1")
+    job_id = str(error.value).split("Job ID: ")[1].split(".")[0]
+    assert b.job_status(job_id)["state"] == "claimed"
+    (b.results / f"{job_id}.json").write_text(json.dumps({"ok": False, "duration": 0.03}))
+    assert b.job_status(job_id) == {"id": job_id, "state": "finished", "ok": False, "vectorworks_seconds": 0.03}
 
 
 def test_job_carries_ttl_so_stale_jobs_never_run(root, fake_vs):

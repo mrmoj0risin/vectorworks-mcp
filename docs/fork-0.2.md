@@ -72,3 +72,12 @@ Vectorworks and then rechecks the filters exactly. Test before deploying
 on the supported Vectorworks build, including non-Latin class and layer
 names. Measure total request time and time inside Vectorworks separately
 on a saved test drawing before and after the change.
+
+`vw_job_status(job_id)` can be used after a timeout even when CAD operations
+are blocked. It reports whether a job was queued, claimed, withdrawn before
+execution, or finished. The last 128 server receipts keep timing and outcome
+metadata only. Total time includes dispatch and waiting for the result;
+trigger time covers the Mac-side trigger, and Vectorworks time comes from
+the in-app bridge. A late result can be inspected without resending the job.
+A finished script, including one reporting an error, is not proof of an
+all-or-nothing edit. Verify the document before retrying a write.

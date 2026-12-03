@@ -374,6 +374,20 @@ def vw_release_write_lease(path: str | None = None) -> dict:
 
 
 @mcp.tool(annotations=READ)
+def vw_job_status(job_id: str | None = None) -> dict:
+    """Inspect an MCP job after a timeout, without executing anything in Vectorworks.
+
+    Omit the ID for the most recent stored receipt across sessions.
+    Finished means the script returned. For writes, verify the document
+    before considering a retry, even if the script reported an error.
+    """
+    try:
+        return app.get_bridge().job_status(job_id)
+    except BridgeError as error:
+        raise ToolError(str(error)) from error
+
+
+@mcp.tool(annotations=READ)
 def vw_doctor() -> dict:
     """Inspect local bridge configuration without executing a CAD job.
 
