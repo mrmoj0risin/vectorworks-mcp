@@ -78,12 +78,18 @@ def test_unbound_client_cannot_write(tmp_path, monkeypatch):
 def test_binding_rejects_wrong_path_and_old_bridge(tmp_path, monkeypatch):
     b = Bridge(root=tmp_path, trigger=lambda: None)
     monkeypatch.setattr(app, 'get_bridge', lambda: b)
-    monkeypatch.setattr(b, 'run', lambda code: {'bridge_version': app.EXPECTED_BRIDGE_VERSION})
-    monkeypatch.setattr(generic, 'vw', lambda *a: {'path': '/projects/A.vwx'})
+    probes = []
+
+    def run(code):
+        probes.append(code)
+        return {'bridge_version': app.EXPECTED_BRIDGE_VERSION, 'ok': True, 'value': '/projects/A.vwx'}
+
+    monkeypatch.setattr(b, 'run', run)
     with pytest.raises(ToolError, match='wrong_document'):
         generic.vw_bind_document('/projects/B.vwx')
     assert b.bound_document is None
     assert generic.vw_bind_document('/projects/A.vwx')['write_guard']
+    assert probes == ['result = vs.GetFPathName()'] * 2
     monkeypatch.setattr(b, 'run', lambda code: {'bridge_version': '0.1.0'})
     with pytest.raises(ToolError, match='bridge_version_mismatch'):
         generic.vw_bind_document('/projects/A.vwx')

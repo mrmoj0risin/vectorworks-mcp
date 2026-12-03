@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from vwmcp.operation import operation
-from vwmcp import app
+from vwmcp import app, vslint
 from vwmcp.app import READ, WRITE, mcp, vw
 from vwmcp.client import BridgeError
 from vwmcp.journal import JournalError
@@ -44,12 +44,12 @@ def _run_raw(code: str) -> dict:
         raise ToolError(str(e)) from e
 
 
-def _check_handle_loops(code: str) -> None:
+def _handle_loop_problem(code: str) -> tuple[int, str] | None:
     try:
         tree = ast.parse(code)
     except SyntaxError:
         # Preserve vw_exec_python's existing syntax error response.
-        return
+        return None
 
     for loop in ast.walk(tree):
         if not isinstance(loop, ast.While):
@@ -76,10 +76,11 @@ def _check_handle_loops(code: str) -> None:
                 and node.value.func.value.id == "vs"
                 and node.value.func.attr == "NextObj"
             ):
-                raise ToolError(
-                    f"unsafe_handle_loop at line {loop.lineno}: vs.NextObj returns a "
+                return loop.lineno, (
+                    "vs.NextObj returns a "
                     f"false Handle(0) at the end. Use 'while {handle}:' and bound the traversal."
                 )
+    return None
 
 
 @mcp.tool(annotations=READ)
@@ -128,11 +129,32 @@ def vw_exec_python(code: str, modifies_document: bool = True) -> dict:
     code; otherwise vw_revert_last can't step past this call.
     Test object handles for truthiness when walking with vs.NextObj.
     """
-    _check_handle_loops(code)
+    if problem := _handle_loop_problem(code):
+        line, message = problem
+        raise ToolError(f"unsafe_handle_loop at line {line}: {message}")
     res = _run_raw(code)
     if modifies_document:
         app.get_journal().record(vw("current_document"), "vw_exec_python", None)
     return {k: res.get(k) for k in ("ok", "value", "stdout", "error", "traceback")}
+
+
+@mcp.tool(annotations=READ)
+def vw_lint(code: str, vectorworks_year: Literal[2026, 2027] = 2026) -> dict:
+    """Check Python 3.9 syntax, common handle loops and known vs.* pitfalls offline.
+
+    The bundled argument-count table is for 2027. On 2026, safety findings
+    from 2027 are advisory and vw_vs_lookup gives the live function signatures.
+    """
+    year = str(vectorworks_year)
+    report = vslint.lint(code, year=year)
+    if not report["errors"] and (problem := _handle_loop_problem(code)):
+        line, message = problem
+        report["errors"].append({"line": line, "message": f"unsafe_handle_loop: {message}"})
+    return {
+        "ok": not report["errors"],
+        "signature_table": vslint.load_api(year).get("vectorworks"),
+        **report,
+    }
 
 
 @mcp.tool(annotations=READ)
@@ -292,11 +314,12 @@ def vw_bind_document(path: str) -> dict:
     allowed = os.environ.get('VWMCP_ALLOWED_PROJECT_ROOT')
     if allowed and not expected.is_relative_to(Path(allowed).expanduser().resolve()):
         raise ToolError('project_outside_allowed_root')
-    probe = app.get_bridge().run('result = True')
+    probe = _run_raw('result = vs.GetFPathName()')
     if probe.get('bridge_version') != app.EXPECTED_BRIDGE_VERSION:
         raise ToolError('bridge_version_mismatch: install the matching plugin before binding')
-    info = vw('document_info')
-    actual = info.get('path', '')
+    if not probe["ok"]:
+        raise ToolError(probe["error"])
+    actual = probe["value"]
     if not actual or Path(actual).resolve() != expected:
         raise ToolError('wrong_document: open the requested saved project before binding')
     app.get_bridge().bound_document = str(expected)

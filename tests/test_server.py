@@ -74,6 +74,20 @@ def test_exec_python_allows_none_check_in_ordinary_python_loop():
     assert server.vw_exec_python(code, modifies_document=False)["ok"] is True
 
 
+def test_lint_uses_python_39_and_keeps_version_specific_signatures_off_2026(bridge, monkeypatch):
+    def unexpected_dispatch(*args, **kwargs):
+        pytest.fail("Offline lint sent a Vectorworks job")
+
+    monkeypatch.setattr(bridge, "run", unexpected_dispatch)
+    assert not server.vw_lint("match value:\n    case 1: pass")["ok"]
+    assert not server.vw_lint("while h is not None:\n    h = vs.NextObj(h)")["ok"]
+
+    current = server.vw_lint("vs.NextObj()")
+    assert current["ok"] and current["signature_table"] is None
+    other_year = server.vw_lint("vs.NextObj()", vectorworks_year=2027)
+    assert not other_year["ok"] and other_year["signature_table"]
+
+
 def test_ping_reports_versions_and_document():
     out = server.vw_ping()
     assert out["document"] == "Plot.vwx"

@@ -56,3 +56,19 @@ production installed from a built wheel, separate from the development tree.
 
 Bridge protocol 2 rejects clients from release 0.1 before executing their code.
 Reconnect every Codex chat after deployment; cached 0.1 servers cannot write.
+
+## Upstream pilot
+
+The pilot takes the offline script checker from upstream `29ea806b` and keeps
+this fork's bridge, document binding, operation lock and write leases.
+`vw_lint` uses Python 3.9 syntax and retains the fork's empty-handle check.
+The bundled signature table is from Vectorworks 2027. On 2026 use
+`vw_vs_lookup` for the installed application's signatures. The 2027 sweep
+is advisory on 2026.
+
+The pilot also combines the document binding checks into a single CAD job.
+`vw_find_objects` pushes supported class, layer and type predicates into
+Vectorworks and then rechecks the filters exactly. Test before deploying
+on the supported Vectorworks build, including non-Latin class and layer
+names. Measure total request time and time inside Vectorworks separately
+on a saved test drawing before and after the change.

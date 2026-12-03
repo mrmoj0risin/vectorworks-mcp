@@ -102,6 +102,7 @@ of your open drawing.
 | `vw_lighting_device_report` | Paperwork export (CSV or JSON), naturally sorted |
 | `vw_revert_last` | Undo exactly the last Claude edit in this drawing (repeatable) |
 | `vw_exec_python` | Run any Vectorworks Python (`vs.*`) and get stdout, value, traceback |
+| `vw_lint` | Check Python 3.9 syntax, common handle loops and known `vs.*` pitfalls without running Vectorworks |
 | `vw_vs_lookup` | Search the `vs.*` API of *your* Vectorworks, with signatures |
 
 ## Your drawing data and NDAs

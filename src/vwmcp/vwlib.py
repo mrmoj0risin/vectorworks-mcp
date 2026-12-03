@@ -11,6 +11,11 @@ TYPE_NAMES = {
     31: "Layer", 86: "Plug-in Object", 92: "Symbol Folder",
 }
 TYPE_CODES = dict((v.lower(), k) for k, v in TYPE_NAMES.items())
+TYPE_CRITERIA = {
+    2: "LINE", 3: "RECT", 4: "OVAL", 5: "POLY", 6: "ARC", 10: "TEXT",
+    11: "GROUP", 15: "SYMBOL", 21: "POLYLINE", 24: "XTRD", 25: "POLY3D",
+    86: "PLUGINOBJECT",
+}
 
 
 def _str(x):
@@ -77,6 +82,24 @@ def all_objects(criteria="(ALL)"):
     found = []
     vs.ForEachObject(found.append, criteria)
     return found
+
+
+def _find_criteria(cls, layer, type_):
+    terms = []
+    for selector, label in (("C", cls), ("L", layer)):
+        # Leave names requiring escaping or pattern matching to the exact
+        # Python check, while still using any other usable native terms.
+        if (
+            isinstance(label, str) and label
+            and all(ch.isalnum() or ch in " ._-" for ch in label)
+            and len(label.encode("utf-16-le")) <= 128  # 64 Vectorworks characters
+        ):
+            terms.append("(%s='%s')" % (selector, label))
+    type_code = TYPE_CODES.get(str(type_).lower(), type_)
+    type_selector = TYPE_CRITERIA.get(type_code) if isinstance(type_code, int) else None
+    if type_selector:
+        terms.append("(T=%s)" % type_selector)
+    return "(" + " & ".join(terms) + ")" if terms else "(ALL)"
 
 
 def matches(h, cls=None, layer=None, type_=None, plugin=None, record=None,
@@ -152,7 +175,7 @@ def get_selection(limit=500):
 def find_objects(cls=None, layer=None, type_=None, plugin=None, record=None,
                  field=None, value=None, name=None, limit=500):
     out = []
-    for h in all_objects():
+    for h in all_objects(_find_criteria(cls, layer, type_)):
         if matches(h, cls, layer, type_, plugin, record, field, value, name):
             out.append(obj_info(h))
             if len(out) >= limit:
