@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 import vwmcp_bridge
+from mcp.server.mcpserver.exceptions import ToolError
 
 from vwmcp import app
 from vwmcp.tools import generic as server
@@ -46,6 +47,31 @@ def test_exec_python_returns_value_stdout_and_no_error():
 def test_exec_python_reports_errors_instead_of_raising():
     out = server.vw_exec_python("raise ValueError('bad seat')")
     assert out["ok"] is False and "bad seat" in out["error"] and "ValueError" in out["traceback"]
+
+
+def test_exec_python_rejects_none_check_on_next_object_before_dispatch(bridge, monkeypatch):
+    def unexpected_dispatch(*args, **kwargs):
+        pytest.fail("Unsafe script was sent to Vectorworks")
+
+    monkeypatch.setattr(bridge, "run", unexpected_dispatch)
+    code = "h = vs.FInGroup(group)\nwhile h is not None:\n    h = vs.NextObj(h)"
+    with pytest.raises(ToolError, match=r"unsafe_handle_loop at line 2.*while h:"):
+        server.vw_exec_python(code)
+
+
+def test_exec_python_allows_next_object_loop_using_truthiness(vs):
+    class EmptyHandle:
+        def __bool__(self):
+            return False
+
+    vs.NextObj = lambda handle: EmptyHandle()
+    code = "h = object()\ncount = 0\nwhile h:\n    count += 1\n    h = vs.NextObj(h)\nresult = count"
+    assert server.vw_exec_python(code, modifies_document=False)["value"] == 1
+
+
+def test_exec_python_allows_none_check_in_ordinary_python_loop():
+    code = "items = iter([1])\nitem = next(items, None)\nwhile item is not None:\n    item = next(items, None)"
+    assert server.vw_exec_python(code, modifies_document=False)["ok"] is True
 
 
 def test_ping_reports_versions_and_document():

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -40,6 +42,44 @@ def _run_raw(code: str) -> dict:
         return app.get_bridge().run(code)
     except BridgeError as e:
         raise ToolError(str(e)) from e
+
+
+def _check_handle_loops(code: str) -> None:
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        # Preserve vw_exec_python's existing syntax error response.
+        return
+
+    for loop in ast.walk(tree):
+        if not isinstance(loop, ast.While):
+            continue
+        test = loop.test
+        if (
+            not isinstance(test, ast.Compare)
+            or not isinstance(test.left, ast.Name)
+            or len(test.ops) != 1
+            or not isinstance(test.ops[0], ast.IsNot)
+            or not isinstance(test.comparators[0], ast.Constant)
+            or test.comparators[0].value is not None
+        ):
+            continue
+
+        handle = test.left.id
+        for node in ast.walk(loop):
+            if (
+                isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == handle for target in node.targets)
+                and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Attribute)
+                and isinstance(node.value.func.value, ast.Name)
+                and node.value.func.value.id == "vs"
+                and node.value.func.attr == "NextObj"
+            ):
+                raise ToolError(
+                    f"unsafe_handle_loop at line {loop.lineno}: vs.NextObj returns a "
+                    f"false Handle(0) at the end. Use 'while {handle}:' and bound the traversal."
+                )
 
 
 @mcp.tool(annotations=READ)
@@ -86,7 +126,9 @@ def vw_exec_python(code: str, modifies_document: bool = True) -> dict:
     pop a modal "Script Errors" dialog in Vectorworks instead of raising;
     check with vw_vs_lookup first. Set modifies_document=False for read-only
     code; otherwise vw_revert_last can't step past this call.
+    Test object handles for truthiness when walking with vs.NextObj.
     """
+    _check_handle_loops(code)
     res = _run_raw(code)
     if modifies_document:
         app.get_journal().record(vw("current_document"), "vw_exec_python", None)
@@ -242,7 +284,6 @@ def vw_bind_document(path: str) -> dict:
     VWMCP_ALLOWED_PROJECT_ROOT to restrict writes to a project directory.
     """
     import os
-    from pathlib import Path
     app.get_bridge().bound_document = None
     expected = Path(path).expanduser()
     if not expected.is_absolute() or expected.suffix.lower() != '.vwx':
@@ -260,6 +301,53 @@ def vw_bind_document(path: str) -> dict:
         raise ToolError('wrong_document: open the requested saved project before binding')
     app.get_bridge().bound_document = str(expected)
     return {'bound_document': str(expected), 'write_guard': True}
+
+
+def _lease_document(path: str | None = None) -> str:
+    if path is not None:
+        project = Path(path).expanduser()
+        if not project.is_absolute() or project.suffix.lower() != ".vwx":
+            raise ToolError("invalid_project_path: use an absolute .vwx path")
+        return str(project.resolve())
+    document = app.get_bridge().bound_document
+    if not document:
+        raise ToolError("document_not_bound: call vw_bind_document or supply the full project path")
+    return document
+
+
+@mcp.tool(annotations=WRITE)
+@operation()
+def vw_acquire_write_lease(duration_seconds: int = 300) -> dict:
+    """Reserve writes to the bound project for this MCP session (30–3600 seconds).
+
+    Call before the first read in a multi-step edit. Call again to renew.
+    Other updated MCP sessions can read but receive project_write_reserved
+    on writes. Release the lease when the edit and verification are done.
+    """
+    return app.get_bridge().leases.acquire(_lease_document(), duration_seconds)
+
+
+@mcp.tool(annotations=READ)
+@operation()
+def vw_write_lease_status(path: str | None = None) -> dict:
+    """Check who holds the project's write lease and when it expires, without a CAD job.
+
+    Defaults to the bound document. An absolute .vwx path works even when
+    that document is not active.
+    """
+    return app.get_bridge().leases.status(_lease_document(path))
+
+
+@mcp.tool(annotations=WRITE)
+@operation()
+def vw_release_write_lease(path: str | None = None) -> dict:
+    """Release this session's write lease without a CAD job.
+
+    Defaults to the bound document. Pass the original absolute path if
+    this session has switched documents.
+    """
+    document = _lease_document(path)
+    return {"document": document, "released": app.get_bridge().leases.release(document)}
 
 
 @mcp.tool(annotations=READ)

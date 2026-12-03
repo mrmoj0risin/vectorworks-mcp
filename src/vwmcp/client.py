@@ -15,6 +15,9 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
+
+from vwmcp.leases import ProjectLeases
 
 DEFAULT_ROOT = Path(os.environ.get("VWMCP_HOME", Path.home() / ".vwmcp"))
 DEFAULT_TIMEOUT = float(os.environ.get("VWMCP_TIMEOUT", "30"))
@@ -42,6 +45,7 @@ class Bridge:
     ):
         self.bound_document = None
         self.root = Path(root)
+        self.leases = ProjectLeases(self.root, uuid4().hex)
         self.jobs = self.root / "jobs"
         self.results = self.root / "results"
         self.log_path = self.root / "vwmcp.log"

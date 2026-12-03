@@ -152,6 +152,11 @@ anywhere except through your Claude app.
 - **Just launched?** Claude waits until Vectorworks has been open ~30 seconds.
   Scripts sent while Vectorworks is still starting can crash it.
 - **Log file.** Bridge errors and timeouts are logged to `~/.vwmcp/vwmcp.log`.
+- **Raw Python traversals.** `vs.NextObj` can return a false `Handle(0)` at
+  the end of a list. Use `while handle:` or a bounded loop with
+  `if not handle: break`. The server rejects the common `while handle is not None:`
+  traversal before dispatch. Once Vectorworks claims a job, the MCP timeout
+  only stops the server from waiting. The running script is not cancelled.
 
 ## Troubleshooting
 

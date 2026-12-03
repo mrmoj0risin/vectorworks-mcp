@@ -61,6 +61,8 @@ def operation(write=False):
                         effective_write = supplied.arguments.get('modifies_document', True)
                     if effective_write and not b.bound_document:
                         raise RuntimeError('document_not_bound: call vw_bind_document with the full project path before writing')
+                    if effective_write:
+                        b.leases.check_write(b.bound_document)
                     token = writing.set(effective_write)
                     try:
                         return fn(*args, **kwargs)

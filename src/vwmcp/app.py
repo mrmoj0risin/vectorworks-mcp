@@ -31,6 +31,8 @@ inside the user's open document via the "MCP Run Job" menu command.
 - Vectorworks embeds Python 3.9: code sent to vw_exec_python must be 3.9-
   compatible. Use vw_vs_lookup to find vs.* functions and signatures.
 - Before any write call vw_bind_document with the full project path. Rebind after switching projects.
+- For multi-step edits call vw_acquire_write_lease before reading the model, renew before expiry,
+  and call vw_release_write_lease after verification. If the lease expires, reacquire and re-read.
 - Prefer typed tools (lighting devices, records, find) over raw Python.
 """
 

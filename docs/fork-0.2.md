@@ -16,6 +16,34 @@ report these jobs. Never delete a running marker or repeat a write until the
 previous operation's outcome has been inspected. This release does not yet
 provide automatic recovery of interrupted writes or full rollback of Python.
 
+## Two clients
+
+For a multi-step edit, bind the saved project and call
+`vw_acquire_write_lease` before reading the objects you plan to change. The
+lease defaults to five minutes. Call the same tool before expiry to renew it,
+and call `vw_release_write_lease` after verification. A lease is associated
+with a full project path and the server process that acquired it.
+`vw_write_lease_status` shows the holder and expiration without a CAD job.
+If a lease expires while a client is working, that client must reacquire it
+and re-read the affected objects before continuing. A different client can
+take over after expiry even if the original client has disconnected.
+
+Use separate, updated MCP server sessions with the same `VWMCP_HOME`.
+Reconnect every client after updating the server. An older running server
+does not check leases. While leased, other updated clients may read the
+project, but MCP writes, including `vw_revert_last`, are refused. Direct
+Vectorworks edits are outside the lease. The undo journal is shared by
+document.
+
+Two saved projects can be leased independently. One Vectorworks instance
+executes commands serially against its active document. Bring the intended
+project to the foreground and check `vw_document_info` before reading,
+then bind that project before writing. If the foreground changes, the
+bridge refuses a write to the wrong file. Automatic switching would require
+document selection and path verification under the same lock, including
+for reads. Concurrent CAD execution requires separate Vectorworks sessions,
+each with its own configured bridge.
+
 `vw_doctor` checks local state without invoking Vectorworks. `vw_ping` checks
 the menu command and bridge/server compatibility; binding refuses an older
 bridge. Install the matching plugin and reconnect clients when upgrading.
