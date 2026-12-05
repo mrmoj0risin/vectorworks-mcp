@@ -27,9 +27,14 @@ def raise_for_result(res: dict) -> dict:
 
 def call(bridge: Bridge, fn: str, **kwargs):
     """Run vwlib.<fn>(**kwargs) in Vectorworks and return its value."""
+    return call_with_source(bridge, "", fn, **kwargs)
+
+
+def call_with_source(bridge: Bridge, extra_source: str, fn: str, **kwargs):
+    """Extend the job with a packaged helper and invoke it."""
     # json.dumps -> repr gives a Python string literal, safe for any content.
     code = (
-        f"{VWLIB_SOURCE}\n"
+        f"{VWLIB_SOURCE}\n{extra_source}\n"
         "import json as _json\n"
         f"result = {fn}(**_json.loads({json.dumps(kwargs)!r}))\n"
     )

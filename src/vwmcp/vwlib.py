@@ -250,6 +250,45 @@ def revert(ops):
 
 # ---- symbols ------------------------------------------------------------------
 
+def native_resource_manager(request_root, request):
+    import json
+    import os
+    import tempfile
+
+    env_key = "VWMCP_RESOURCE_REQUEST"
+    if env_key in os.environ:
+        raise RuntimeError("resource_manager_busy: a native resource request is already active")
+    with tempfile.TemporaryDirectory(prefix="rm-", dir=request_root) as job_dir:
+        request_path = os.path.join(job_dir, "request.json")
+        response_path = os.path.join(job_dir, "response.json")
+        request_fd = os.open(request_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(request_fd, "w", encoding="utf-8") as stream:
+            json.dump(dict(request, protocol=1), stream, ensure_ascii=False)
+        os.environ[env_key] = request_path
+        try:
+            vs.DoMenuTextByName("MCP Resource Manager", 0)
+        finally:
+            os.environ.pop(env_key, None)
+        try:
+            with open(response_path, encoding="utf-8") as stream:
+                payload = stream.read(1_000_001)
+        except FileNotFoundError:
+            raise RuntimeError(
+                "resource_manager_no_response: check that the native MCP Resource Manager "
+                "command is installed, enabled and loaded in Vectorworks"
+            )
+        if len(payload) > 1_000_000:
+            raise RuntimeError("resource_manager_invalid_response: response is too large")
+        response = json.loads(payload)
+        if not isinstance(response, dict) or response.get("protocol") != 1:
+            raise RuntimeError("resource_manager_invalid_response: expected protocol 1")
+        if response.get("ok") is not True:
+            raise RuntimeError("%s: %s" % (
+                response.get("error", "resource_manager_failed"), response.get("message", "")
+            ))
+        return response
+
+
 def _library_resource_list(path, type_code):
     import os
     if not os.path.isfile(path):
