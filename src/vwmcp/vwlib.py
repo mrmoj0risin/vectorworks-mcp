@@ -250,6 +250,40 @@ def revert(ops):
 
 # ---- symbols ------------------------------------------------------------------
 
+def _library_resource_list(path, type_code):
+    import os
+    if not os.path.isfile(path):
+        raise LookupError("Library file is not available locally")
+    list_id, count = vs.BuildResourceListN(type_code, path)
+    names = [_str(vs.GetActualNameFromResourceList(list_id, i)) for i in range(1, count + 1)]
+    return list_id, names
+
+
+def library_resources(path, type_code, name_contains=None, limit=200):
+    _, names = _library_resource_list(path, type_code)
+    if name_contains:
+        needle = name_contains.casefold()
+        names = [name for name in names if needle in name.casefold()]
+    return {"path": path, "type_code": type_code, "count": len(names), "names": names[:limit]}
+
+
+def import_library_resource(path, name, type_code):
+    list_id, names = _library_resource_list(path, type_code)
+    indices = [i for i, candidate in enumerate(names, 1) if candidate == name]
+    if len(indices) != 1:
+        raise LookupError("Expected exactly one resource named %r, found %s" % (name, len(indices)))
+    if not _is_nil(vs.GetObject(name)):
+        raise ValueError("A resource with this name already exists in the document")
+
+    def skip_conflict(*args):
+        return 0
+
+    h = vs.ImportResToCurFileN(list_id, indices[0], skip_conflict)
+    if _is_nil(h) or _str(vs.GetName(h)) != name or vs.GetTypeN(h) != type_code:
+        raise RuntimeError("Vectorworks did not confirm import of the requested resource")
+    return {"name": name, "type_code": type_code, "source": path}
+
+
 def list_symbols(name_contains=None, folder=None, limit=1000):
     out = []
 

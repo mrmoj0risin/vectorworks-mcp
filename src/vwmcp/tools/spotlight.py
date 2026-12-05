@@ -14,6 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from vwmcp.operation import operation
 from vwmcp import app
 from vwmcp.app import READ, WRITE, mcp, vw
+from vwmcp.position_summary import read_positions
 
 REPORT_FIELDS = [
     "Position", "Unit Number", "Inst Type", "Wattage", "Purpose", "Channel",
@@ -120,9 +121,9 @@ def vw_set_lighting_device_fields(updates: list[dict[str, Any]]) -> list[dict]:
 def vw_list_positions(include_devices: bool = True) -> dict:
     """Lighting positions (Light Position Obj, Lighting Pipe, Ladder, Truss,
     Hanging Position) with the devices whose Position field names them.
-    Also reports how many devices have no position, and position names used
-    by devices that have no matching position object."""
-    return vw("list_positions", include_devices=include_devices)
+    Also reports unassigned devices, missing position objects and a summary
+    per named position, even when there is no matching position object."""
+    return read_positions(include_devices)
 
 
 @mcp.tool(annotations=READ)

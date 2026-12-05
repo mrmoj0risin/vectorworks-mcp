@@ -7,7 +7,7 @@ import argparse
 
 from vwmcp import install
 from vwmcp.app import mcp
-from vwmcp.tools import generic, spotlight  # noqa: F401  (registers tools)
+from vwmcp.tools import generic, geometry, mvr_checks, resources, rigging, spotlight  # noqa: F401
 
 
 def main() -> None:

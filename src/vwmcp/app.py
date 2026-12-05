@@ -34,6 +34,9 @@ inside the user's open document via the "MCP Run Job" menu command.
 - For multi-step edits call vw_acquire_write_lease before reading the model, renew before expiry,
   and call vw_release_write_lease after verification. If the lease expires, reacquire and re-read.
 - Prefer typed tools (lighting devices, records, find) over raw Python.
+- For a named manufacturer or library resource, search the current document and Vectorworks
+  libraries first. Import the exact match, then place it. If it isn't available locally,
+  report that clearly; do not use web assets or draw a substitute unless asked.
 """
 
 mcp = MCPServer("vectorworks", instructions=INSTRUCTIONS)
