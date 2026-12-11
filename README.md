@@ -106,6 +106,8 @@ and release it after verification. [Codex MCP configuration](https://developers.
 | `vw_list_symbols`, `vw_insert_symbol` | Symbol definitions by name/folder; place one at x, y(, z) |
 | `vw_list_lighting_devices` | Every Lighting Device: unit, channel, address, purpose, position, type, color, gobo, focus… |
 | `vw_set_lighting_device_fields` | Bulk edit by position + unit number, channel, or uuid |
+| `vw_insert_lighting_devices` | Place an exact fixture symbol already in the drawing as native Spotlight Lighting Devices at supplied coordinates |
+| `vw_import_hookup` | Preview a CSV/TSV patch, then apply it to uniquely matched fixtures with readback |
 | `vw_list_positions` | Positions with their devices, plus unassigned devices and orphan position names |
 | `vw_lighting_device_report` | Paperwork export (CSV or JSON), naturally sorted |
 | `vw_bind_document` | Bind writes to the full path of the active saved drawing |

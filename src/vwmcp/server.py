@@ -7,7 +7,17 @@ import argparse
 
 from vwmcp import install
 from vwmcp.app import mcp
-from vwmcp.tools import cloud_resources, generic, geometry, mvr_checks, resources, rigging, spotlight  # noqa: F401
+from vwmcp.tools import (  # noqa: F401
+    cloud_resources,
+    generic,
+    geometry,
+    hookup,
+    lighting_insert,
+    mvr_checks,
+    resources,
+    rigging,
+    spotlight,
+)
 
 
 def main() -> None:

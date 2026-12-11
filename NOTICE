@@ -4,6 +4,8 @@ MIT License (see LICENSE)
 
 The script lint module and 2027 signature table come from
 https://github.com/giorgiomoroder/vectorworks-mcp at 29ea806b.
+Fixture conversion, CSV/TSV hookup and Script Errors handling were adapted
+from the same upstream project. See docs/upstream-feature-inventory.md.
 
 src/vwmcp/data/vs_safety.json is derived from docs/sweep/class-table-v2.json
 of vw-mcp (https://github.com/stevenmorgan94/vw-mcp), Copyright (c) 2026

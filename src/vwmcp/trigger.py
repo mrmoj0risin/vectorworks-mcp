@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from vwmcp.client import TriggerError
+from vwmcp.mac_alert import has_script_error_alert, read_error_output
 
 MENU_COMMAND = "MCP Run Job"
 DEFAULT_APP = os.environ.get("VWMCP_APP", "Vectorworks 2026")
@@ -33,14 +34,19 @@ def parse_etime(text: str) -> int:
     return (int(days) if days else 0) * 86400 + h * 3600 + m * 60 + s
 
 
-def mac_app_uptime(app: str) -> float | None:
-    """Seconds since the Vectorworks process started, or None if not running."""
+def mac_app_pid(app: str) -> int | None:
     pattern = f"/{app}.app/Contents/MacOS/Vectorworks$"
     found = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True)
     pids = found.stdout.split()
-    if not pids:
+    return int(pids[0]) if pids else None
+
+
+def mac_app_uptime(app: str) -> float | None:
+    """Seconds since the Vectorworks process started, or None if not running."""
+    pid = mac_app_pid(app)
+    if pid is None:
         return None
-    ps = subprocess.run(["ps", "-o", "etime=", "-p", pids[0]], capture_output=True, text=True)
+    ps = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True)
     return parse_etime(ps.stdout) if ps.stdout.strip() else None
 
 
@@ -54,6 +60,7 @@ class MacTrigger:
         spawn: Callable[[list[str]], subprocess.Popen] | None = None,
         busy_grace: float = 10.0,
         poll_interval: float = 0.05,
+        script_error_alert: Callable[[], bool] | None = None,
     ):
         self.root = Path(root)
         self.app = app
@@ -66,6 +73,9 @@ class MacTrigger:
         )
         self.busy_grace = busy_grace
         self.poll_interval = poll_interval
+        self.script_error_alert = script_error_alert or (
+            lambda: has_script_error_alert(app, lambda: mac_app_pid(app))
+        )
         self._pending: subprocess.Popen | None = None
 
     def _previous_still_running(self) -> bool:
@@ -88,6 +98,12 @@ class MacTrigger:
             raise TriggerError(
                 f"{self.app} is still starting ({up:.0f}s). Try again in a few seconds."
             )
+        if self.script_error_alert():
+            detail = read_error_output(self.app, up)
+            message = f"{self.app} is showing the Script Errors alert. Click OK in Vectorworks."
+            if detail:
+                message += f" Error Output says: {detail}"
+            raise TriggerError(message)
         if self._previous_still_running():
             raise TriggerError(
                 f"{self.app} has not answered the previous request; a dialog is "

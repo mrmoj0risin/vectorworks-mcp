@@ -1,5 +1,9 @@
+import os
+import time
+
 import pytest
 
+from vwmcp import mac_alert
 from vwmcp.client import TriggerError
 from vwmcp.trigger import MacTrigger, parse_etime
 
@@ -12,7 +16,7 @@ class FakeProc:
         return 0 if self.done else None
 
 
-def make(root, uptime, procs=None):
+def make(root, uptime, procs=None, script_error_alert=lambda: False):
     procs = [] if procs is None else procs
 
     def spawn(args):
@@ -20,7 +24,7 @@ def make(root, uptime, procs=None):
         return FakeProc(done=False)
 
     t = MacTrigger(root, app="Vectorworks 2026", uptime=lambda: uptime, spawn=spawn,
-                   busy_grace=0.05, poll_interval=0.001)
+                   busy_grace=0.05, poll_interval=0.001, script_error_alert=script_error_alert)
     return t, procs
 
 
@@ -55,6 +59,52 @@ def test_will_not_stack_events_while_previous_is_stuck(root):
     t()
     with pytest.raises(TriggerError, match="dialog"):
         t()
+    assert len(procs) == 1
+
+
+def test_refuses_only_confirmed_script_errors_and_reports_the_latest_error(root, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    error_output = tmp_path / "Library/Application Support/Vectorworks/2026/Error Output"
+    error_output.parent.mkdir(parents=True)
+    error_output.write_text("Error: old\nError: Invalid parameter\nTraceback (most recent call last):\n")
+    trigger, procs = make(root, uptime=600, script_error_alert=lambda: True)
+
+    with pytest.raises(TriggerError, match="Script Errors alert.*Invalid parameter") as error:
+        trigger()
+    assert "Traceback" not in str(error.value)
+    assert "old" not in str(error.value)
+    assert procs == []
+
+    os.utime(error_output, times=(time.time() - 1800, time.time() - 1800))
+    with pytest.raises(TriggerError, match="Script Errors alert") as error:
+        trigger()
+    assert "Invalid parameter" not in str(error.value)
+
+
+@pytest.mark.parametrize("layer", [0, 8])
+def test_alert_metadata_requires_confirmation_for_generic_title(layer):
+    window = {"kCGWindowOwnerName": "Vectorworks", "kCGWindowOwnerPID": 230,
+              "kCGWindowName": "Vectorworks", "kCGWindowBounds": {"Width": 324, "Height": 130},
+              "kCGWindowLayer": layer}
+
+    assert not mac_alert._matches_alert([window], "Vectorworks 2026", lambda: 230, lambda pid: False)
+    assert not mac_alert._matches_alert([window], "Vectorworks 2026", lambda: 231, lambda pid: True)
+    assert mac_alert._matches_alert([window], "Vectorworks 2026", lambda: 230, lambda pid: pid == 230)
+
+    window["kCGWindowName"] = "Script Errors"
+    assert mac_alert._matches_alert([window], "Vectorworks 2026", lambda: 230, lambda pid: False)
+    window.pop("kCGWindowName")  # Window titles can be unavailable without Screen Recording access.
+    assert not mac_alert._matches_alert([window], "Vectorworks 2026", lambda: 230, lambda pid: True)
+
+
+def test_unavailable_macos_diagnostics_do_not_prevent_dispatch(root, monkeypatch):
+    def unavailable():
+        raise OSError("CoreGraphics unavailable")
+
+    monkeypatch.setattr(mac_alert.sys, "platform", "darwin")
+    monkeypatch.setattr(mac_alert, "_mac_windows", unavailable)
+    trigger, procs = make(root, uptime=600, script_error_alert=None)
+    trigger()
     assert len(procs) == 1
 
 
