@@ -101,6 +101,22 @@ view rotation and display scale. [Upstream mapping](https://github.com/giorgiomo
    normal dispatch with the alert closed. Detection depends on window metadata
    and on Accessibility for a generic Vectorworks window title.
 
+## Weekly backlog
+
+Reviewed 2026-12-14 against fork `main` (`a4084c7`),
+`codex/upstream-library-integration` (`02c2a97`) and
+`codex/mac-spotlight-improvements` (`af34db6`). The coverage below reflects
+the code and tests in those branches. Live results refer to the upstream
+authors' setups.
+
+| Priority | Candidate | Fork coverage and acceptance target | Source and validation |
+| --- | --- | --- | --- |
+| P1 | Read-only ConnectCAD inventory and signal tracing | Missing across the three branches. Add a path-checked snapshot of devices, sockets and recorded circuits for AV signal-flow checks. Follow a route through an exact shared IO socket and report ambiguous endpoints. Verify it reads a sample on 2026 Update 3 without dirtying the drawing. | [bcecilpgh PR #1](https://github.com/bcecilpgh/vectorworks-mcp/pull/1), merged December 9. Donor tests cover cycles, fan-out and ambiguous names. The author read 39 devices, 345 sockets and 99 circuits and traced two recorded hops in a real AV drawing copy on macOS 2026 Update 7. |
+| P1 | Report Script Errors in the job that caused them | Partial in the Spotlight preview. Its trigger blocks a subsequent job when the alert is already visible. Add a per-job Error Output check and structured `script_error` result, preserving unknown write outcomes and the existing alert guard. Test old logs, genuine new entries and the argument-type checks against 31.3. | [Giorgio `36778846`](https://github.com/giorgiomoroder/vectorworks-mcp/commit/36778846d67212216745e75ef3091005ff3cb02e). Code and regression tests on main. The author observed the triggering calls live on VW 2027 on December 9 and 11. Bridge 0.2.2 has no release tag as of this review. |
+| P2 | Create and verify a single native ConnectCAD circuit | Missing across the three branches. After read-only support, stage an exact worksheet under the saved-path guard and verify actual attachment at both sockets plus persistence after reopen. Keep the native picker and cleanup tied to the originating job. Treat the donor's single-circuit, top-level and version restrictions as the initial compatibility limits. | [bcecilpgh PR #1](https://github.com/bcecilpgh/vectorworks-mcp/pull/1), [PR #2](https://github.com/bcecilpgh/vectorworks-mcp/pull/2). The author verified native HDMI and LINE on disposable drawings using macOS 2026 Update 7. LINE was verified December 10. Update 3 and general production drawings remain to be tested. |
+| P2 | Identify the dialog that a claimed job is waiting on | Partial. The fork exposes job status and blocks further operations while an unfinished job is claimed. Extend the status with the confirmed modal title, job ID and elapsed time. Keep the current timeout and write protection until live behavior is known. See the existing runtime and undo entry above for the separate rollback experiment. | [Steven Morgan PR #39](https://github.com/stevenmorgan94/vw-mcp/pull/39), merged December 7. The author demonstrated Object Preferences reporting and native rollback on VW 2027 build 32.2.0. The relay's extended wait and progress notifications were not exercised in that run. |
+| P2 | Import an exact GDTF fixture type and assign an explicit DMX mode | Partial. The integration branch checks MVR and imports Vectorworks symbols. The Spotlight preview creates devices from an existing fixture symbol. Add a separate typed path to import a local `.gdtf`, resolve its exact type and mode, and verify assignment and footprint after insert. Check SDK or scripting support on 2026 Update 3 before opening writes. | [Official Spotlight tool reference](https://github.com/Vectorworks/developer-ai/blob/main/MCP/v2027.2/ObjectsSpotlight.md#importgdtf). The vendor documents this workflow for 2027 Update 2. Transfer to 31.3 remains unverified. |
+
 ## Cloud acceptance case
 
 Cloud discovery/download is a separate capability from the 42 existing
